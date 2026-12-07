@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
-import { firestore } from "../lib/firebase";
-import { onSnapshot, addDoc, setDoc, deleteDoc, collection, where, query, orderBy, updateDoc } from "firebase/firestore";
+import { firestore, storage } from "../lib/firebase";
+import { onSnapshot, addDoc, setDoc, deleteDoc, collection, where, query, orderBy, updateDoc, getDoc } from "firebase/firestore";
+import { deleteObject, getDownloadURL, ref, uploadBytes } from "firebase/storage";
 
 export default function Todos() {
     const [todos, setTodos] = useState();
@@ -8,7 +9,7 @@ export default function Todos() {
     useEffect(() => {
         const unregister = onSnapshot(query(
             collection(firestore, "todos"),
-            where("done", "==", false),
+            where("done", "==", true),
             orderBy('title', 'asc')
         ), (data) => {
             console.log(data);
@@ -17,7 +18,7 @@ export default function Todos() {
         return () => unregister();
     }, []);
 
-    function addTodo(formEvent) {
+    async function addTodo(formEvent) {
         formEvent.preventDefault();
         const formData = new FormData(formEvent.currentTarget);
 
@@ -26,10 +27,16 @@ export default function Todos() {
             done: !!formData.get('done')
         }
 
-        addDoc(collection(firestore, "todos"), newItem).then(() => {
-            alert("Data added");
-            formEvent.reset();
+        const docRef = await addDoc(collection(firestore, "todos"), newItem);
+        const file = formData.get('photo');
+        const storageRef = ref(storage, `/todos/${docRef.id}`);
+        const result = await uploadBytes(storageRef, file);
+        console.log(result.metadata);
+        await updateDoc(docRef, {
+            storagePath: await getDownloadURL(storageRef)
         });
+        alert("Data added");
+        formEvent.reset();
     }
 
     function updateTodo(doc, newDoneValue) {
@@ -42,10 +49,20 @@ export default function Todos() {
         deleteDoc(doc.ref).then(() => alert("Doc deleted"));
     }
 
+    async function deletePhoto(doc) {
+        const storageRef = ref(storage, `/todos/${doc.id}`);
+        await deleteObject(storageRef);
+        await updateDoc(doc.ref, {
+            storagePath: null
+        });
+        alert("Photo deleted");
+    }
+
     return <div>
         <form onSubmit={addTodo}>
             <input name="title" />
             <input type="checkbox" name="done" />
+            <input type="file" name="photo" />
             <input type="submit" value="Add" />
         </form>
         {todos === undefined && <p>Chargement ...</p>}
@@ -59,6 +76,22 @@ export default function Todos() {
                     };
 
                     return <tr key={item.id} >
+                        <td>
+                            {item.storagePath && <span style={{ position: "relative" }}>
+                                <img src={item.storagePath} style={{
+                                    height: 50,
+                                    width: 50
+                                }} />
+                                <button onClick={() => deletePhoto(doc)} style={{
+                                    backgroundColor: "red",
+                                    color: "white",
+                                    position: "absolute",
+                                    right: 5,
+                                    top: 5
+                                }}>x</button>
+                            </span>
+                            }
+                        </td>
                         <td>
                             {item.title}
                         </td>
